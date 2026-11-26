@@ -28,9 +28,11 @@ def construct_target_cdna(masked_chr, gene_obj, data, transcript, exon_junction)
     to_return = [] 
     
     # read chromosome 
-    chrom_open = open(masked_chr.format(gene_obj.contig), "r")
-    tt = "".join(line.strip() for line in chrom_open if not line.startswith(">")) #strip FASTA header and join wrapped lines into one clean sequence
-    chrom_open.close()
+    with open(masked_chr.format(gene_obj.contig), "r") as chrom_open:
+        raw = chrom_open.read()
+    if raw.startswith(">"):
+        raw = raw.split("\n", 1)[1]
+    tt = raw.replace("\n", "").replace("\r", "")
             
     if transcript == "ALL" or len(transcript) > 1: 
         
@@ -130,9 +132,11 @@ def construct_one_exon_cdna(masked_chr, gene_obj, data, transcript, i, window):
     
     # read chromosome 
     
-    chrom_open = open(masked_chr.format(gene_obj.contig), "r")
-    tt = "".join(line.strip() for line in chrom_open if not line.startswith(">")) #strip FASTA header and join wrapped lines into one clean sequence
-    chrom_open.close()
+    with open(masked_chr.format(gene_obj.contig), "r") as chrom_open:
+        raw = chrom_open.read()
+    if raw.startswith(">"):
+        raw = raw.split("\n", 1)[1]
+    tt = raw.replace("\n", "").replace("\r", "")
     
     cdna = tt[t_obj.exons[0].start-1:t_obj.exons[0].end]
     

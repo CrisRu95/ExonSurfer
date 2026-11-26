@@ -87,9 +87,11 @@ def get_cdna_seq(data, transcript_id, masked_chr):
     t_obj = data.transcript_by_id(transcript_id)
     
     # read chromosome 
-    chrom_open = open(masked_chr.format(t_obj.contig), "r")
-    tt = "".join(line.strip() for line in chrom_open if not line.startswith(">")) # full chromosome sequence
-    chrom_open.close()
+    with open(masked_chr.format(t_obj.contig), "r") as chrom_open:
+        raw = chrom_open.read()
+    if raw.startswith(">"):
+        raw = raw.split("\n", 1)[1]
+    tt = raw.replace("\n", "").replace("\r", "")
     
     # initialize all
     cdna = ""

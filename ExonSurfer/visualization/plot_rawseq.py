@@ -47,9 +47,11 @@ def get_junction_seqs(junction, masked_chr, data):
     e_obj2 = data.exon_by_id(junction.split("_")[1])
     
     # read chromosome 
-    chrom_open = open(masked_chr.format(e_obj1.contig), "r")
-    tt = "".join(line.strip() for line in chrom_open if not line.startswith(">")) # full chromosome sequence
-    chrom_open.close()
+    with open(masked_chr.format(e_obj1.contig), "r") as chrom_open:
+        raw = chrom_open.read()
+    if raw.startswith(">"):
+        raw = raw.split("\n", 1)[1]
+    tt = raw.replace("\n", "").replace("\r", "")
     
     # get strand
     if e_obj1.start < e_obj2.start: 
