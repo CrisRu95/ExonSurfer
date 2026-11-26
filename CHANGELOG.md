@@ -94,3 +94,12 @@ straightforward as possible.
 - Fixed `MASKED_SEQS()` triggering a re-download on every run for species using Roman
   numeral chromosome names (*S. cerevisiae*, *C. elegans*) because the existence check
   was always looking for `_1.txt` regardless of species.
+
+
+## [1.4.1] - 2026-11-26
+
+### Fixed
+- `resources.py::BLAST_DB()` now checks for the `.nhr` BLAST index file instead of the bare prefix, preventing full Zenodo re-downloads on every run.
+- Allowed multiple species in conditional checks for transcript/BLAST annotation.
+- Replaced line-by-line chromosome reading with single `read()` + header/newline stripping in `construct_cdna.py`, `ensembl.py`, and `plot_rawseq.py`, fixing multi-minute O(N²) stalls on single-line chromosome files (e.g. `rat1.txt`).
+- Fixed one-exon detection in `exonsurfer.py` to check `"|"` on the junction key (instead of `"_"` on the value) and guarded the design `while` loop against infinite loops when no primers are found.
