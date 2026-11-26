@@ -46,29 +46,18 @@ def run_blast_list(fastaf, out, db_path, species, i_cutoff, e_value,
     
     df = pd.read_csv(out, sep = "\t", names = df_header)
     
-    if genomic == False: 
-        if species in ("litomosoides_sigmodontis", "caenorhabditis_elegans"):
-            # WormBase: Split by "-" to remove "-RA"
-            # We use rsplit in case the ID itself has dashes earlier, though unlikely here
-            #df["subject id"] = df["subject id"].map(lambda x: x.split("-")[0])
-            pass
-        else:
-            # Ensembl: Split by "." to remove ".1"
-            df["subject id"] = df["subject id"].map(lambda x: x.split(".")[0])
-    
-    if tomerge == True: 
+    if genomic == False:
+        # Strip Ensembl ".version" suffix only on ENS* IDs; keep dotted isoform IDs
+        # (Arabidopsis, tomato, C. elegans, L. sigmodontis) intact
+        df["subject id"] = df["subject id"].map(lambda x: x.split(".")[0] if str(x).startswith("ENS") else x)
+
+    if tomerge == True:
         # Read the table
         table = pd.read_csv(os.path.join(resources.get_blastdb_path(species),
-                                         resources.IDS_TABEL), 
+                                         resources.IDS_TABEL),
                             sep = "\t", names=["id", "gene"], header=None)
-        
-        if species in ("litomosoides_sigmodontis", "caenorhabditis_elegans"):
-            # Apply SAME logic as above: Split by "-"
-            #table["id"] = table["id"].map(lambda x: x.split("-")[0])
-            pass
-        else:
-            # Ensembl logic
-            table["id"] = table["id"].map(lambda x: x.split(".")[0])
+
+        table["id"] = table["id"].map(lambda x: x.split(".")[0] if str(x).startswith("ENS") else x)
         
         # Merge
         df = pd.merge(df, table, left_on="subject id", right_on="id", how="left")

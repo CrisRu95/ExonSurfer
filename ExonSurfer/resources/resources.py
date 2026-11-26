@@ -124,7 +124,7 @@ FIRST_CHR = {
     "danio_rerio":          "daniorerio_{}.txt",
     "drosophila_melanogaster": "drosophila_melanogaster_{}.txt",
     "oryza_sativa":         "oryza_sativa_{}.txt",
-    "litomosoides_sigmodontis": "L_sigmodontis_nLs.2.1.scaf00001.txt",  # scaffold, no {}
+    "litomosoides_sigmodontis": "L_sigmodontis_{}.txt",
  
     # ── new biomedical 
     "xenopus_tropicalis":       "xenopus_tropicalis_{}.txt",
@@ -159,7 +159,7 @@ FIRST_CHR_CHECK = {
     "gallus_gallus":            "1",
     "sus_scrofa":               "1",
     "macaca_mulatta":           "1",
-    "litomosoides_sigmodontis": "",   # scaffold, no {} in pattern
+    "litomosoides_sigmodontis": "nLs.2.1.scaf00001",
 }
 HCANONICAL = "https://ftp.ensembl.org/pub/release-108/tsv/homo_sapiens/Homo_sapiens.GRCh38.108.canonical.tsv.gz"
 

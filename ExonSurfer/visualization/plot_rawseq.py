@@ -318,8 +318,8 @@ def annotate_genes(offt_ids, species):
                                      resources.IDS_TABEL), 
                         sep = "\t", names=["id", "gene"], header=None)
     
-    # remove transcript version information
-    table["id"] = table["id"].map(lambda x: x.split(".")[0])
+    # remove transcript version information (only on ENS* IDs)
+    table["id"] = table["id"].map(lambda x: x.split(".")[0] if str(x).startswith("ENS") else x)
     
     for item in offt_ids: 
         if ":" not in item: # it is NOT a genomic location
@@ -383,11 +383,13 @@ def get_offtarget_gseq(without_annot, species):
     pos1 = int((without_annot.split(":")[1]).split("-")[0])
     pos2 = int((without_annot.split(":")[1]).split("-")[1]) 
     
-    # open chromosome file and read sequence
+    # open chromosome file and read sequence (strip FASTA header and line wraps)
     chrom_file = resources.MASKED_SEQS(species).format(chrom)
-    op = open(chrom_file, "r")
-    chrom_seq = op.read()
-    op.close()
+    with open(chrom_file, "r") as op:
+        raw = op.read()
+    if raw.startswith(">"):
+        raw = raw.split("\n", 1)[1]
+    chrom_seq = raw.replace("\n", "").replace("\r", "")
     
     # substract alignment sequence
     string = chrom_seq[pos1-30:pos2+30].upper()

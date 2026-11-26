@@ -23,7 +23,7 @@ def annotate_other_transcripts(transcript_list, data):
     """
     ts = re.split("_|;", transcript_list) # transform to list
     new_ts = ""
-    ts_nov = [t.split(".")[0] for t in ts if t != ""] #  no version info
+    ts_nov = [t.split(".")[0] if str(t).startswith("ENS") else t for t in ts if t != ""] # strip version only on ENS* IDs
     
     for x in ts_nov: 
         try: 

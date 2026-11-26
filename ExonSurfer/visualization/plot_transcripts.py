@@ -61,8 +61,9 @@ def get_transcripts_exons_dict(gene, exclude_noncoding = True):
         tcripts = all_transcripts
 
     for tcript in tcripts:
-        dT[tcript.name] = ensembl.get_exons_from_transcript(tcript)
-        dId[tcript.name] = tcript.id
+        label = tcript.name if (tcript.name and str(tcript.name) != "None") else tcript.id
+        dT[label] = ensembl.get_exons_from_transcript(tcript)
+        dId[label] = tcript.id
 
 
         for exon in tcript.exons:
