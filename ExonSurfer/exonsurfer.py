@@ -2,6 +2,7 @@
 # -*- coding: utf-8 -*-
 
 # imported modules
+import copy
 import os
 import pandas as pd
 import re
@@ -126,75 +127,121 @@ def CreatePrimers(gene, transcripts = "ALL", species = "homo_sapiens_masked",
         
     # [CHANGE 1] Initialize variables here (around line 100, right before the 'while')
     c1, c2 = {}, {}
-    
-    while (enum != 1 and len(junction) > 0 and df.empty) or (enum == 1 and i*WINDOW < target_len): 
-        
-        #######################################################################
-        #                          STEP 3:  DESIGN PRIMERS                    #
-        #######################################################################      
-        if enum == 1: # only one exon
+    base_design_dict = copy.deepcopy(design_dict)
+    design_dict = copy.deepcopy(base_design_dict)
+    fallback_note = ""
 
-            target, index, elen = construct_cdna.construct_one_exon_cdna(resources.MASKED_SEQS(species), 
-                                                                         gene_obj, 
-                                                                         data, 
+    if enum == 1:
+        while i * WINDOW < target_len:
+            target, index, elen = construct_cdna.construct_one_exon_cdna(resources.MASKED_SEQS(species),
+                                                                         gene_obj,
+                                                                         data,
                                                                          transcripts, i, WINDOW)
-            
-            # Define PRIMER_NUM_RETURN depending on target length
-            num_primers = int(NPRIMERS / (len(target)/WINDOW)) * 2
+            num_primers = max(1, int(NPRIMERS / max(1, (len(target) / WINDOW))) * 2)
             design_dict["PRIMER_NUM_RETURN"] = num_primers
-            
-            if len(target)-50 < index: 
+
+            if len(target) - 50 < index:
                 index = int(len(target) / 2)
-            # Design primers
-            c2 = designPrimers.call_primer3(target, index, design_dict, min_3_overlap, 
-                                            min_5_overlap, d_option, enum = 1)
-            if transcripts == "ALL": 
-                item = [ensembl.get_transcript_from_gene(gene_obj)[0].exons[0].exon_id, 
-                        "one exon"]            
-            else: 
-                item = [data.transcript_by_id(transcripts[0]).exons[0].exon_id, 
+            c2 = designPrimers.call_primer3(target, index, design_dict, min_3_overlap,
+                                            min_5_overlap, d_option, enum=1)
+            if transcripts == "ALL":
+                item = [ensembl.get_transcript_from_gene(gene_obj)[0].exons[0].exon_id,
+                        "one exon"]
+            else:
+                item = [data.transcript_by_id(transcripts[0]).exons[0].exon_id,
                         "one exon"]
             df = designPrimers.report_one_exon_design(c2, elen, item, df)
-            
-            target_len = len(target) # keep looping?
-            i += 1 # keep looping?
-            
-            
-        else: # Normal design (more than 1 exon)
-            to_design = []
-            for item in junction: 
-                to_design += construct_cdna.construct_target_cdna(resources.MASKED_SEQS(species), 
-                                                                  gene_obj,
-                                                                  data, 
-                                                                  transcripts, 
-                                                                  item)
-            for tupla in to_design: 
-                # Decide number of primers to design
-                if d_option == 1: 
-                    num_primers = int(NPRIMERS / len(to_design))
-                else: 
-                    num_primers = int(NPRIMERS / (len(to_design)*2))
-                # avoid 0 primer design
-                if num_primers == 0: 
-                    num_primers = 1
-                design_dict["PRIMER_NUM_RETURN"] = num_primers
-                
-                # Design primers
-                c1, c2 = designPrimers.call_primer3(tupla[0], tupla[1], design_dict, 
-                                                    min_3_overlap, min_5_overlap, d_option)
-                df = designPrimers.report_design(c1, c2, tupla[2], tupla[3], 
-                                                 tupla[4], df)
-                
-                if df.empty: # no designed primers
-                    # remove the chosen junction from the dict and try again
-                    del junctions_d[junction[0][0]]
-                    junction = chooseTarget.choose_target(d, 
-                                      junctions_d, 
-                                      transcripts, 
-                                      canonical_t)
-        #endifelse
-    #endwhile
-    if df.shape[0] > 1: # we designed primers
+            target_len = len(target)
+            i += 1
+    else:
+        # Progressive fallback passes when strict user constraints yield 0 primers
+        orig_junctions_d = copy.deepcopy(junctions_d)
+        orig_junction = list(junction)
+
+        passes = [("", d_option, min_3_overlap, min_5_overlap, copy.deepcopy(base_design_dict))]
+        if d_option == 1 and (min_3_overlap > 3 or min_5_overlap > 3):
+            passes.append((
+                "[Relaxed: junction overlap 3/3]",
+                1,
+                min(3, min_3_overlap),
+                min(3, min_5_overlap),
+                copy.deepcopy(base_design_dict),
+            ))
+        if d_option == 1:
+            passes.append((
+                "[Relaxed: flanking junction allowed]",
+                "ALL",
+                min(3, min_3_overlap),
+                min(3, min_5_overlap),
+                copy.deepcopy(base_design_dict),
+            ))
+        wide_dict = copy.deepcopy(base_design_dict)
+        if "PRIMER_MIN_TM" in wide_dict:
+            wide_dict["PRIMER_MIN_TM"] = wide_dict["PRIMER_MIN_TM"] - 2
+        if "PRIMER_MAX_TM" in wide_dict:
+            wide_dict["PRIMER_MAX_TM"] = wide_dict["PRIMER_MAX_TM"] + 2
+        if "PRIMER_PRODUCT_SIZE_RANGE" in wide_dict and wide_dict["PRIMER_PRODUCT_SIZE_RANGE"]:
+            lo, hi = wide_dict["PRIMER_PRODUCT_SIZE_RANGE"][0]
+            wide_dict["PRIMER_PRODUCT_SIZE_RANGE"] = [[max(60, lo - 50), hi + 50]]
+        passes.append((
+            "[Relaxed: Tm +/-2C & amplicon +/-50bp]",
+            "ALL",
+            min(3, min_3_overlap),
+            min(3, min_5_overlap),
+            wide_dict,
+        ))
+
+        for note, cur_d_opt, cur_min3, cur_min5, cur_dict in passes:
+            junctions_d = copy.deepcopy(orig_junctions_d)
+            junction = list(orig_junction)
+            design_dict = cur_dict
+            if note:
+                print(f"[!] Retrying primer design with fallback: {note}")
+
+            while len(junction) > 0 and df.empty:
+                to_design = []
+                for item in junction:
+                    to_design += construct_cdna.construct_target_cdna(resources.MASKED_SEQS(species),
+                                                                      gene_obj,
+                                                                      data,
+                                                                      transcripts,
+                                                                      item)
+                for tupla in to_design:
+                    if cur_d_opt == 1:
+                        num_primers = int(NPRIMERS / max(1, len(to_design)))
+                    else:
+                        num_primers = int(NPRIMERS / max(1, len(to_design) * 2))
+                    if num_primers == 0:
+                        num_primers = 1
+                    design_dict["PRIMER_NUM_RETURN"] = num_primers
+
+                    c1, c2 = designPrimers.call_primer3(tupla[0], tupla[1], design_dict,
+                                                        cur_min3, cur_min5, cur_d_opt)
+                    df = designPrimers.report_design(c1, c2, tupla[2], tupla[3],
+                                                     tupla[4], df)
+
+                if df.empty:
+                    for item in junction:
+                        junctions_d.pop(item[0], None)
+                    if junctions_d:
+                        junction = chooseTarget.choose_target(d,
+                                                              junctions_d,
+                                                              transcripts,
+                                                              canonical_t)
+                    else:
+                        junction = []
+
+            if not df.empty:
+                fallback_note = note
+                d_option = cur_d_opt
+                if fallback_note:
+                    print(f"[+] Fallback design succeeded: {fallback_note}")
+                    df["junction_description"] = df["junction_description"].apply(
+                        lambda s: f"{s} {fallback_note}".strip() if pd.notna(s) and str(s) else fallback_note
+                    )
+                break
+
+    if df.shape[0] >= 1: # we designed primers
         
         # Calculate dimers
         df["dimers"] = df.apply(lambda row: dimers.get_max_comp(row["forward"],row["reverse"]),axis=1)
@@ -304,17 +351,22 @@ def CreatePrimers(gene, transcripts = "ALL", species = "homo_sapiens_masked",
         logresult = False # not empty
     
     else: 
-        # extract c2 reason
-        if "PRIMER_PAIR_EXPLAIN" in c2: 
+        # extract c2/c1 reason safely
+        if isinstance(c2, dict) and "PRIMER_PAIR_EXPLAIN" in c2:
             msg = c2["PRIMER_PAIR_EXPLAIN"].split(",")
-        else: 
+        elif isinstance(c1, dict) and "PRIMER_PAIR_EXPLAIN" in c1:
             msg = c1["PRIMER_PAIR_EXPLAIN"].split(",")
+        else:
+            msg = ["no primers found across available junctions"]
         msg_f = [x for x in msg if "ok" not in x and "considered" not in x]
-        
-        if len(msg_f) > 1: 
-            msg_f = [x for x in msg_f if "product size" not in x][0]
-        else: 
+        no_ps = [x for x in msg_f if "product size" not in x]
+
+        if len(msg_f) > 1 and no_ps:
+            msg_f = no_ps[0]
+        elif msg_f:
             msg_f = msg_f[0]
+        else:
+            msg_f = ", ".join(msg).strip() or "no primers found"
         
         final_df = None
         blast_df = None

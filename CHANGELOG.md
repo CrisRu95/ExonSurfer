@@ -103,3 +103,7 @@ straightforward as possible.
 - Allowed multiple species in conditional checks for transcript/BLAST annotation.
 - Replaced line-by-line chromosome reading with single `read()` + header/newline stripping in `construct_cdna.py`, `ensembl.py`, and `plot_rawseq.py`, fixing multi-minute O(N²) stalls on single-line chromosome files (e.g. `rat1.txt`).
 - Fixed one-exon detection in `exonsurfer.py` to check `"|"` on the junction key (instead of `"_"` on the value) and guarded the design `while` loop against infinite loops when no primers are found.
+- Fixed `IndexError: list index out of range` in `exonsurfer.py` when all junctions fail Primer3 design (both in the junction-retry loop and error-message parsing).
+
+### Added
+- Progressive 3-step fallback in `CreatePrimers` when strict user constraints yield 0 primers (1: junction overlap 3/3, 2: allow flanking-junction primers, 3: widen Tm ±2 °C and amplicon size ±50 bp), annotated in `junction_description`.
