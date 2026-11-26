@@ -116,7 +116,7 @@ def CreatePrimers(gene, transcripts = "ALL", species = "homo_sapiens_masked",
     df = pd.DataFrame(columns = cols)
     
     # Check if one exon design
-    if len(junctions_d) == 1 and "_" not in junctions_d[list(junctions_d.keys())[0]]: 
+    if len(junctions_d) == 1 and "|" not in list(junctions_d.keys())[0]: 
         enum = 1
         i = 0
         WINDOW = 100
@@ -127,7 +127,7 @@ def CreatePrimers(gene, transcripts = "ALL", species = "homo_sapiens_masked",
     # [CHANGE 1] Initialize variables here (around line 100, right before the 'while')
     c1, c2 = {}, {}
     
-    while (len(junction) > 0 and df.empty) or (enum == 1 and i*WINDOW < target_len): 
+    while (enum != 1 and len(junction) > 0 and df.empty) or (enum == 1 and i*WINDOW < target_len): 
         
         #######################################################################
         #                          STEP 3:  DESIGN PRIMERS                    #
