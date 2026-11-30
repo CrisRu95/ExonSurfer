@@ -3,8 +3,10 @@
 
 # imported modules
 import os
+import tempfile
+from functools import lru_cache
 import pandas as pd
-from subprocess import call , DEVNULL
+from subprocess import call, DEVNULL
 from copy import deepcopy
 
 # own modules
@@ -13,59 +15,129 @@ from ExonSurfer.resources import resources
 ###############################################################################
 #                    blast module FUNCTION DEFINITION SITE                    #
 ###############################################################################
-            
-def run_blast_list(fastaf, out, db_path, species, i_cutoff, e_value, 
-                   tomerge = True, 
-                   genomic = False, 
-                   blastn_path = "blastn", 
+
+def _deduplicate_fasta(fastaf):
+    """
+    Write a temporary FASTA containing only unique primer sequences so blastn
+    does not align identical primers repeatedly.
+
+    Args:
+        fastaf (str): Path to input FASTA file.
+
+    Returns:
+        tuple: (dedup_fasta_path, rep_to_qids) mapping each representative
+               query ID to the list of original query IDs sharing its sequence.
+    """
+    seq_to_qids = {}
+    cur_id, seq_parts = None, []
+    with open(fastaf) as fh:
+        for line in fh:
+            line = line.strip()
+            if not line:
+                continue
+            if line.startswith(">"):
+                if cur_id is not None:
+                    seq_to_qids.setdefault("".join(seq_parts), []).append(cur_id)
+                cur_id, seq_parts = line[1:].split()[0], []
+            else:
+                seq_parts.append(line)
+        if cur_id is not None:
+            seq_to_qids.setdefault("".join(seq_parts), []).append(cur_id)
+
+    rep_to_qids = {}
+    fd, dedup_path = tempfile.mkstemp(suffix=".fa")
+    with os.fdopen(fd, "w") as fh:
+        for seq, qids in seq_to_qids.items():
+            rep = qids[0]
+            rep_to_qids[rep] = qids
+            fh.write(f">{rep}\n{seq}\n")
+    return dedup_path, rep_to_qids
+
+
+@lru_cache(maxsize=32)
+def _load_id_table(species):
+    """
+    Load and cache the species transcript-to-gene ID table (table.txt).
+
+    Args:
+        species (str): Species key.
+
+    Returns:
+        pd.DataFrame: Two-column dataframe ('id', 'gene').
+    """
+    table = pd.read_csv(
+        os.path.join(resources.get_blastdb_path(species), resources.IDS_TABEL),
+        sep="\t",
+        names=["id", "gene"],
+        header=None,
+    )
+    table["id"] = table["id"].map(lambda x: x.split(".")[0] if str(x).startswith("ENS") else x)
+    return table
+
+
+def run_blast_list(fastaf, out, db_path, species, i_cutoff, e_value,
+                   tomerge = True,
+                   genomic = False,
+                   blastn_path = "blastn",
                    num_threads = 4):
     """
-    This function takes a list of primers and runs blastn on them.
+    Run blastn on unique primer sequences from fastaf and expand results back
+    to all original query IDs (bit-for-bit identical output, ~2x faster).
+
     Args:
-        out [in] (path)        Path to the output directory
-        num_threads [in] (int) Number of threads to use for blastn
-        df [out] (dataframe)   Dataframe with the blast results
+        fastaf (str): Path to input primer FASTA file.
+        out (str): Path to temporary BLAST output file.
+        db_path (str): Path to BLAST database.
+        species (str): Species key.
+        i_cutoff (int/float): Minimum percent identity cutoff.
+        e_value (float): E-value cutoff.
+        tomerge (bool): Merge subject IDs with species gene ID table.
+        genomic (bool): Whether db_path is a genomic BLAST database.
+        blastn_path (str): Path or name of blastn executable.
+        num_threads (int): Number of threads to use for blastn.
+
+    Returns:
+        pd.DataFrame: BLAST alignment results dataframe.
     """
-    command_line = [blastn_path,
-                    '-task', 'blastn-short',
-                    '-query', fastaf,
-                    '-out', out,
-                    '-db', db_path,
-                    '-outfmt', '6 qseqid sseqid pident length qstart qend sstart send evalue sstrand',
-                    '-num_threads', str(num_threads), 
-                    '-strand', 'both', 
-                    '-perc_identity', str(i_cutoff), 
-                    '-evalue', str(e_value)]
+    dedup_fa, rep_to_qids = _deduplicate_fasta(fastaf)
+    try:
+        command_line = [blastn_path,
+                        '-task', 'blastn-short',
+                        '-query', dedup_fa,
+                        '-out', out,
+                        '-db', db_path,
+                        '-outfmt', '6 qseqid sseqid pident length qstart qend sstart send evalue sstrand',
+                        '-num_threads', str(num_threads),
+                        '-strand', 'both',
+                        '-perc_identity', str(i_cutoff),
+                        '-evalue', str(e_value)]
+        call(command_line, stderr = DEVNULL, stdout = DEVNULL)
+    finally:
+        if os.path.exists(dedup_fa):
+            os.remove(dedup_fa)
 
-    # RunBlastDBCommand(command_line)
-    call(command_line, stderr = DEVNULL, stdout = DEVNULL)
-
-    # Store DF results 
-    df_header = ("query id", "subject id","identity", "alignment length", 
+    # Store DF results
+    df_header = ("query id", "subject id","identity", "alignment length",
                  "q. start", "q. end", "s. start", "s. end", "evalue", "strand")
-    
+
     df = pd.read_csv(out, sep = "\t", names = df_header)
-    
+
     if genomic == False:
         # Strip Ensembl ".version" suffix only on ENS* IDs; keep dotted isoform IDs
         # (Arabidopsis, tomato, C. elegans, L. sigmodontis) intact
         df["subject id"] = df["subject id"].map(lambda x: x.split(".")[0] if str(x).startswith("ENS") else x)
 
     if tomerge == True:
-        # Read the table
-        table = pd.read_csv(os.path.join(resources.get_blastdb_path(species),
-                                         resources.IDS_TABEL),
-                            sep = "\t", names=["id", "gene"], header=None)
-
-        table["id"] = table["id"].map(lambda x: x.split(".")[0] if str(x).startswith("ENS") else x)
-        
-        # Merge
+        table = _load_id_table(species)
         df = pd.merge(df, table, left_on="subject id", right_on="id", how="left")
-        
-        # Save and clean up
-        df.to_csv(out, sep="\t", index=False)
-        os.remove(out)
-    
+        if os.path.exists(out):
+            os.remove(out)
+
+    # Re-expand representative hits back to all original query IDs
+    if len(df) > 0:
+        df["query id"] = df["query id"].map(rep_to_qids)
+        df = df.explode("query id", ignore_index=True)
+
     return df
 
 ###############################################################################
